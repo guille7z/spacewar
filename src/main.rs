@@ -2,7 +2,28 @@ use bevy::prelude::*;
 
 fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
-    commands.spawn((Player, Velocity::default(), Transform::default()));
+    commands.spawn((
+        Player {
+            turn_left: KeyCode::KeyA,
+            turn_right: KeyCode::KeyD,
+            thrust: KeyCode::KeyW,
+            color: Color::WHITE,
+        },
+        Velocity::default(),
+        Transform::from_xyz(-400.0, 0.0, 0.0)
+            .with_rotation(Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2)),
+    ));
+    commands.spawn((
+        Player {
+            turn_left: KeyCode::KeyJ,
+            turn_right: KeyCode::KeyL,
+            thrust: KeyCode::KeyI,
+            color: Color::srgb(1.0, 0.0, 0.0),
+        },
+        Velocity::default(),
+        Transform::from_xyz(400.0, 0.0, 0.0)
+            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+    ));
 
     let mut seed = 0xACE1u32;
     let mut next = || {
@@ -35,12 +56,16 @@ fn main() {
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, setup)
         .add_systems(Update, (move_player, draw_player).chain())
-        .add_systems(Update, move_player)
         .run();
 }
 
 #[derive(Component)]
-struct Player;
+struct Player {
+    turn_left: KeyCode,
+    turn_right: KeyCode,
+    thrust: KeyCode,
+    color: Color,
+}
 
 #[derive(Component, Default)]
 struct Velocity(Vec2);
@@ -48,7 +73,7 @@ struct Velocity(Vec2);
 const ROTATION_SPEED: f32 = 1.0;
 const THRUST: f32 = 50.0;
 
-fn draw_player(mut gizmos: Gizmos, player: Single<&Transform, With<Player>>) {
+fn draw_player(mut gizmos: Gizmos, players: Query<(&Transform, &Player)>) {
     let points = [
         Vec2::new(0.0, 20.0),
         Vec2::new(-12.0, -20.0),
@@ -56,34 +81,38 @@ fn draw_player(mut gizmos: Gizmos, player: Single<&Transform, With<Player>>) {
         Vec2::new(0.0, 20.0),
     ];
 
-    gizmos.linestrip_2d(
-        points.map(|p| player.transform_point(p.extend(0.0)).truncate()),
-        Color::WHITE,
-    );
+    for (transform, player) in &players {
+        gizmos.linestrip_2d(
+            points.map(|p| transform.transform_point(p.extend(0.0)).truncate()),
+            player.color,
+        );
+    }
 }
 
 fn move_player(
     time: Res<Time>,
     keyboard: Res<ButtonInput<KeyCode>>,
-    player: Single<(&mut Transform, &mut Velocity), With<Player>>,
+    players: Query<(&Player, &mut Transform, &mut Velocity)>,
 ) {
-    let (mut transform, mut velocity) = player.into_inner();
     let dt = time.delta_secs();
-    let mut turn = 0.0;
 
-    if keyboard.any_pressed([KeyCode::KeyA]) {
-        turn += 1.0;
+    for (player, mut transform, mut velocity) in players {
+        let mut turn = 0.0;
+
+        if keyboard.pressed(player.turn_left) {
+            turn += 1.0;
+        }
+        if keyboard.pressed(player.turn_right) {
+            turn -= 1.0;
+        }
+
+        transform.rotate_z(turn * ROTATION_SPEED * dt);
+
+        if keyboard.pressed(player.thrust) {
+            let forward = transform.up().truncate();
+            velocity.0 += forward * THRUST * dt;
+        }
+
+        transform.translation += velocity.0.extend(0.0) * dt;
     }
-    if keyboard.any_pressed([KeyCode::KeyD]) {
-        turn -= 1.0;
-    }
-
-    transform.rotate_z(turn * ROTATION_SPEED * dt);
-
-    if keyboard.any_pressed([KeyCode::KeyW]) {
-        let forward = transform.up().truncate();
-        velocity.0 += forward * THRUST * dt;
-    }
-
-    transform.translation += velocity.0.extend(0.0) * dt;
 }
